@@ -169,7 +169,9 @@ export function uninstallHooks(): void {
 
 /** Copy the shipped hook script from the extension to ~/.pixel-agents/hooks/ */
 export function copyHookScript(extensionPath: string): void {
-  const src = path.join(extensionPath, 'dist', 'hooks', CLAUDE_HOOK_SCRIPT_NAME);
+  const srcFromExtensionRoot = path.join(extensionPath, 'dist', 'hooks', CLAUDE_HOOK_SCRIPT_NAME);
+  const srcFromDistRoot = path.join(extensionPath, 'hooks', CLAUDE_HOOK_SCRIPT_NAME);
+  const src = fs.existsSync(srcFromExtensionRoot) ? srcFromExtensionRoot : srcFromDistRoot;
   const dst = getHookScriptPath();
   const dstDir = path.dirname(dst);
 

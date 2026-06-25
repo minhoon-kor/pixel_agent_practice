@@ -66,6 +66,12 @@
           "type": "boolean",
           "default": false,
           "description": "Automatically spawn a Claude Code agent when VS Code starts, if no agents are currently running."
+        },
+        "pixel-agents.provider": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "claude", "codex"],
+          "description": "AI CLI provider used when launching new Pixel Agents. Auto prefers Claude when available, otherwise Codex."
         }
       }
     }
@@ -87,6 +93,9 @@
     "prepare": "husky",
     "lint": "eslint adapters/vscode server core && cd webview-ui && eslint .",
     "lint:fix": "eslint adapters/vscode server core --fix && cd webview-ui && eslint . --fix",
+    "driver:dev": "tsx driver/src/index.ts",
+    "driver:build": "tsc -p driver/tsconfig.json",
+    "driver:start": "node driver/dist/index.js",
     "import-tileset": "tsx scripts/import-tileset-cli.ts",
     "format": "prettier --write \"adapters/vscode/**/*.ts\" \"server/**/*.ts\" \"core/src/**/*.ts\" \"webview-ui/src/**/*.{ts,tsx,css}\" \"*.{js,mjs}\" \"webview-ui/*.{js,ts}\"",
     "format:check": "prettier --check \"adapters/vscode/**/*.ts\" \"server/**/*.ts\" \"core/src/**/*.ts\" \"webview-ui/src/**/*.{ts,tsx,css}\" \"*.{js,mjs}\" \"webview-ui/*.{js,ts}\"",

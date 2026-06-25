@@ -8,6 +8,8 @@
  * Each connecting WebSocket client receives the full state on webviewReady.
  */
 
+import { type ChildProcess,spawn } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 
 import { AgentRuntime } from './agentRuntime.js';
@@ -21,7 +23,7 @@ import {
 } from './assetLoader.js';
 import type { AssetCache } from './clientMessageHandler.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
-import { claudeProvider, copyHookScript } from './providers/index.js';
+import { copyProviderHookScript, getProvider, type ProviderSelection } from './providers/index.js';
 import { PixelAgentsServer } from './server.js';
 
 // ── Argument parsing ──────────────────────────────────────────
@@ -29,10 +31,11 @@ import { PixelAgentsServer } from './server.js';
 interface CliArgs {
   port: number;
   host: string;
+  provider: ProviderSelection;
 }
 
 function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { port: 3100, host: '127.0.0.1' };
+  const args: CliArgs = { port: 3100, host: '127.0.0.1', provider: 'auto' };
   for (let i = 0; i < argv.length; i++) {
     if ((argv[i] === '--port' || argv[i] === '-p') && argv[i + 1]) {
       args.port = parseInt(argv[i + 1], 10);
@@ -40,12 +43,19 @@ function parseArgs(argv: string[]): CliArgs {
     } else if (argv[i] === '--host' && argv[i + 1]) {
       args.host = argv[i + 1];
       i++;
+    } else if (argv[i] === '--provider' && argv[i + 1]) {
+      const provider = argv[i + 1];
+      if (provider === 'auto' || provider === 'claude' || provider === 'codex') {
+        args.provider = provider;
+      }
+      i++;
     } else if (argv[i] === '--help') {
       console.log(`Usage: pixel-agents [options]
 
 Options:
   --port, -p <number>   Port to listen on (default: 3100)
   --host <string>       Host to bind to (default: 127.0.0.1)
+  --provider <provider> Provider to use: auto, claude, codex (default: auto)
   --help                Show this help message`);
       process.exit(0);
     }
@@ -57,6 +67,7 @@ Options:
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
+  const provider = getProvider(args.provider);
 
   // dist/ contains both the CLI bundle and the assets/ + webview/ directories
   const distRoot = __dirname;
@@ -87,7 +98,7 @@ async function main(): Promise<void> {
 
   try {
     // Create runtime first (before server.start, so we can pass it in)
-    const runtime = new AgentRuntime(store, claudeProvider);
+    const runtime = new AgentRuntime(store, provider);
 
     // Wire hook events: HTTP POST -> runtime -> hookEventHandler -> agents
     server.onHookEvent((providerId, event) => {
@@ -97,30 +108,61 @@ async function main(): Promise<void> {
     // onSetHooksEnabled side effect: install/uninstall hooks when user toggles in UI.
     // Captures config from the outer scope after server.start().
     let currentConfig: { port: number; token: string } | null = null;
+    let driverProcess: ChildProcess | null = null;
     const onSetHooksEnabled = async (enabled: boolean): Promise<void> => {
       if (!currentConfig) return;
       if (enabled) {
-        await claudeProvider.installHooks(
-          `http://127.0.0.1:${currentConfig.port}`,
-          currentConfig.token,
-        );
-        copyHookScript(distRoot);
-        console.log('[Pixel Agents] Hooks installed (user toggle)');
+        await provider.installHooks(`http://127.0.0.1:${currentConfig.port}`, currentConfig.token);
+        copyProviderHookScript(provider, distRoot);
+        console.log(`[Pixel Agents] ${provider.displayName} hooks installed (user toggle)`);
       } else {
-        await claudeProvider.uninstallHooks();
-        console.log('[Pixel Agents] Hooks uninstalled (user toggle)');
+        await provider.uninstallHooks();
+        console.log(`[Pixel Agents] ${provider.displayName} hooks uninstalled (user toggle)`);
       }
+    };
+
+    const onLaunchAgent = (opts?: { folderPath?: string; bypassPermissions?: boolean }): void => {
+      if (driverProcess && !driverProcess.killed && driverProcess.exitCode === null) {
+        console.log('[Pixel Agents] OpenRouter driver is already running');
+        return;
+      }
+
+      const workspaceDir = opts?.folderPath ?? process.cwd();
+      const driverPath = path.join(process.cwd(), 'driver', 'dist', 'index.js');
+      if (!fs.existsSync(driverPath)) {
+        console.error(`[Pixel Agents] Driver build not found: ${driverPath}`);
+        console.error('[Pixel Agents] Run `npm run driver:build` before launching from + Agent.');
+        return;
+      }
+
+      driverProcess = spawn(process.execPath, [driverPath], {
+        cwd: process.cwd(),
+        detached: false,
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          PIXEL_AGENTS_DRIVER_WORKSPACE: workspaceDir,
+        },
+      });
+      driverProcess.once('exit', (code, signal) => {
+        console.log(`[Pixel Agents] OpenRouter driver exited (code=${code}, signal=${signal})`);
+        driverProcess = null;
+      });
+      driverProcess.unref();
+      console.log(`[Pixel Agents] OpenRouter driver started for ${workspaceDir}`);
     };
 
     const config = await server.start({
       store,
       runtime,
+      provider,
       embedded: false,
       host: args.host,
       port: args.port,
       staticDir,
       assetCache,
       onSetHooksEnabled,
+      onLaunchAgent,
     });
     currentConfig = { port: config.port, token: config.token };
 
@@ -131,24 +173,26 @@ async function main(): Promise<void> {
     // Install hooks on startup if the persisted setting says so
     if (runtime.hooksEnabled.current) {
       try {
-        await claudeProvider.installHooks(`http://127.0.0.1:${config.port}`, config.token);
-        copyHookScript(distRoot);
-        console.log('[Pixel Agents] Hooks installed');
+        await provider.installHooks(`http://127.0.0.1:${config.port}`, config.token);
+        copyProviderHookScript(provider, distRoot);
+        console.log(`[Pixel Agents] ${provider.displayName} hooks installed`);
       } catch (err) {
         console.error('[Pixel Agents] Failed to install hooks:', err);
       }
     }
 
-    // Start scanning for external sessions (Claude running in user's terminal)
+    // Track the current workspace even for hook-only providers. Their events may
+    // not have a transcript directory, so hook adoption falls back to cwd.
     const cwd = process.cwd();
-    const dirs = claudeProvider.getSessionDirs?.(cwd);
-    if (dirs && dirs[0]) {
-      const projectDir = dirs[0];
-      console.log(`[Pixel Agents] Scanning project dir: ${projectDir}`);
-      runtime.startProjectScan(projectDir);
+    const projectDir = provider.getSessionDirs?.(cwd)?.[0] ?? cwd;
+    console.log(`[Pixel Agents] Scanning project dir: ${projectDir}`);
+    runtime.startProjectScan(projectDir);
+
+    // JSONL external scanning only applies to providers that expose session dirs.
+    if (provider.getSessionDirs) {
       runtime.startExternalScanning(projectDir);
-      runtime.startStaleCheck();
     }
+    runtime.startStaleCheck();
 
     console.log(`\n  Pixel Agents server running at http://${args.host}:${config.port}\n`);
 

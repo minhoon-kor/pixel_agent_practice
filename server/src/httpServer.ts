@@ -5,9 +5,14 @@ import * as crypto from 'crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
 
+import type { HookProvider } from '../../core/src/provider.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
-import type { AssetCache, SetHooksEnabledSideEffect } from './clientMessageHandler.js';
+import type {
+  AssetCache,
+  LaunchAgentSideEffect,
+  SetHooksEnabledSideEffect,
+} from './clientMessageHandler.js';
 import { handleClientMessage } from './clientMessageHandler.js';
 import { HOOK_API_PREFIX, MAX_HOOK_BODY_SIZE } from './constants.js';
 import type { AgentState } from './types.js';
@@ -26,6 +31,8 @@ export interface HttpServerOptions {
   store: AgentStateStore;
   /** Shared agent lifecycle core (for toggle side effects + standalone restore). Optional in embedded mode. */
   runtime?: AgentRuntime;
+  /** Active provider used for UI capabilities and client message handling */
+  provider?: HookProvider;
   /** Path to SPA dist directory for static serving (standalone only) */
   staticDir?: string;
   /** Cached assets loaded at startup (standalone only) */
@@ -34,6 +41,8 @@ export interface HttpServerOptions {
   onHookEvent?: (providerId: string, event: Record<string, unknown>) => void;
   /** Invoked when setHooksEnabled is toggled via WebSocket. Standalone installs/uninstalls hooks here. */
   onSetHooksEnabled?: SetHooksEnabledSideEffect;
+  /** Invoked when standalone UI requests a new agent. */
+  onLaunchAgent?: LaunchAgentSideEffect;
 }
 
 /** Result of createHttpServer(). */
@@ -186,8 +195,10 @@ function registerWebSocketRoute(app: FastifyInstance, options: HttpServerOptions
         handleClientMessage(msg, (m) => safeSend(socket, m), {
           store,
           runtime: options.runtime,
+          provider: options.provider!,
           cache: options.assetCache ?? null,
           onSetHooksEnabled: options.onSetHooksEnabled,
+          onLaunchAgent: options.onLaunchAgent,
         });
       } catch {
         // Malformed JSON, ignore

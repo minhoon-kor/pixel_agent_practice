@@ -335,13 +335,15 @@ export class AgentRuntime {
 
     for (const p of persisted) {
       if (!p.isExternal) continue;
-      try {
-        if (!fs.existsSync(p.jsonlFile)) continue;
-      } catch {
-        continue;
+      if (!p.hooksOnly) {
+        try {
+          if (!fs.existsSync(p.jsonlFile)) continue;
+        } catch {
+          continue;
+        }
       }
       if (this.store.has(p.id)) {
-        this.knownJsonlFiles.add(p.jsonlFile);
+        if (p.jsonlFile) this.knownJsonlFiles.add(p.jsonlFile);
         if (p.id > maxId) maxId = p.id;
         continue;
       }
@@ -369,6 +371,8 @@ export class AgentRuntime {
         seenUnknownRecordTypes: new Set(),
         folderName: p.folderName,
         hookDelivered: false,
+        hooksOnly: p.hooksOnly,
+        providerId: p.providerId,
         inputTokens: 0,
         outputTokens: 0,
         teamName: p.teamName,
@@ -379,29 +383,33 @@ export class AgentRuntime {
       };
 
       this.store.set(p.id, agent);
-      this.knownJsonlFiles.add(p.jsonlFile);
+      if (p.jsonlFile) this.knownJsonlFiles.add(p.jsonlFile);
 
-      try {
-        const stat = fs.statSync(p.jsonlFile);
-        agent.fileOffset = stat.size;
-        startFileWatching(
-          p.id,
-          p.jsonlFile,
-          this.store,
-          this.fileWatchers,
-          this.pollingTimers,
-          this.waitingTimers,
-          this.permissionTimers,
-        );
-      } catch {
-        /* ignore stat errors on restore */
+      if (!agent.hooksOnly && p.jsonlFile) {
+        try {
+          const stat = fs.statSync(p.jsonlFile);
+          agent.fileOffset = stat.size;
+          startFileWatching(
+            p.id,
+            p.jsonlFile,
+            this.store,
+            this.fileWatchers,
+            this.pollingTimers,
+            this.waitingTimers,
+            this.permissionTimers,
+          );
+        } catch {
+          /* ignore stat errors on restore */
+        }
       }
 
       this.registerAgent(agent.sessionId, agent.id);
 
       if (p.id > maxId) maxId = p.id;
       console.log(
-        `[Pixel Agents] Restored external agent ${p.id} -> ${path.basename(p.jsonlFile)}`,
+        `[Pixel Agents] Restored external agent ${p.id} -> ${
+          p.jsonlFile ? path.basename(p.jsonlFile) : p.providerId ?? 'hooks-only'
+        }`,
       );
     }
 

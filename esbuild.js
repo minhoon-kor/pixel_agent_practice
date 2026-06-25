@@ -39,24 +39,39 @@ function copyAssets() {
  * Produces a self-contained CJS file with shebang for Claude Code to execute.
  */
 function buildHooks() {
-  const entry = path.join(
-    __dirname,
-    'server',
-    'src',
-    'providers',
-    'hook',
-    'claude',
-    'hooks',
-    'claude-hook.ts',
-  );
-  if (!fs.existsSync(entry)) return;
+  const entries = [
+    path.join(
+      __dirname,
+      'server',
+      'src',
+      'providers',
+      'hook',
+      'claude',
+      'hooks',
+      'claude-hook.ts',
+    ),
+    path.join(
+      __dirname,
+      'server',
+      'src',
+      'providers',
+      'hook',
+      'codex',
+      'hooks',
+      'codex-hook.ts',
+    ),
+  ].filter((entry) => fs.existsSync(entry));
+  if (entries.length === 0) return;
+  const hooksOutDir = path.join(__dirname, 'dist', 'hooks');
+  fs.rmSync(hooksOutDir, { recursive: true, force: true });
   require('esbuild').buildSync({
-    entryPoints: [entry],
+    entryPoints: entries,
     bundle: true,
     platform: 'node',
     target: 'node18',
     format: 'cjs',
-    outdir: path.join(__dirname, 'dist', 'hooks'),
+    outdir: hooksOutDir,
+    entryNames: '[name]',
     banner: { js: '#!/usr/bin/env node' },
   });
   console.log('✓ Built hooks/ → dist/hooks/');

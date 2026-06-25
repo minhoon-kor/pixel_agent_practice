@@ -157,6 +157,8 @@ export class AgentStateStore {
         sessionId: agent.sessionId,
         terminalName: agent.terminalRef?.name ?? '',
         isExternal: agent.isExternal || undefined,
+        hooksOnly: agent.hooksOnly || undefined,
+        providerId: agent.providerId,
         jsonlFile: agent.jsonlFile,
         projectDir: agent.projectDir,
         folderName: agent.folderName,

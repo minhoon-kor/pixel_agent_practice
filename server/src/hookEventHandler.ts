@@ -199,6 +199,29 @@ export class HookEventHandler {
           return;
         }
       }
+      // Providers such as Codex do not currently let Pixel Agents choose the
+      // session id before launching the TUI. In that case launchNewTerminal
+      // creates a hooks-only placeholder agent and the first SessionStart gives
+      // us the real id to route subsequent hook events.
+      if (!transcriptPath && cwd) {
+        for (const [id, agent] of this.agents) {
+          const isMatch =
+            agent.hooksOnly &&
+            agent.terminalRef &&
+            !agent.hookDelivered &&
+            path.resolve(agent.projectDir).toLowerCase() === path.resolve(cwd).toLowerCase();
+          if (!isMatch) continue;
+          this.sessionRouter.unregister(agent.sessionId);
+          agent.sessionId = event.session_id;
+          agent.hookDelivered = true;
+          this.registerAgent(agent.sessionId, id);
+          if (debug)
+            console.log(
+              `[Pixel Agents] Hook: Agent ${id} - SessionStart(source=${source}) attached hooks-only terminal`,
+            );
+          return;
+        }
+      }
       // /clear or /resume: reassign existing agent to new session
       if (normEvent.source === 'clear' || normEvent.source === 'resume') {
         const projectDir = transcriptPath ? path.dirname(transcriptPath) : cwd;

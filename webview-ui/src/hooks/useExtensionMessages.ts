@@ -248,13 +248,25 @@ export function useExtensionMessages(
         // Buffer agents — they'll be added in layoutLoaded after seats are built
         for (const id of incoming) {
           const m = meta[id];
-          pendingAgents.push({
+          const restoredAgent = {
             id,
             palette: m?.palette,
             hueShift: m?.hueShift,
             seatId: m?.seatId,
             folderName: folderNames[id],
-          });
+          };
+          if (layoutReadyRef.current) {
+            os.addAgent(
+              restoredAgent.id,
+              restoredAgent.palette,
+              restoredAgent.hueShift,
+              restoredAgent.seatId,
+              true,
+              restoredAgent.folderName,
+            );
+          } else {
+            pendingAgents.push(restoredAgent);
+          }
         }
         setAgents((prev) => {
           const ids = new Set(prev);
